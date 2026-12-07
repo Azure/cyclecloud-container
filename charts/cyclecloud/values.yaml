@@ -1,0 +1,82 @@
+nameOverride: ""
+fullnameOverride: ""
+
+azureIdentity:
+  resourceID: /subscriptions/%SUBSCRIPTION_ID%/resourcegroups/cc-aks-tf-nodes-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/cc-aks-tf-ui
+  clientID: 123
+
+securityContext:  
+  podSecurityContext:
+    seccompProfile:                 # SecComp profile
+      type: RuntimeDefault
+    fsGroup: 1169
+    supplementalGroups:
+    - 1169
+  containerSecurityContext:
+    readOnlyRootFilesystem: false
+    runAsNonRoot: true
+    runAsUser: 1169
+    runAsGroup: 1169
+    privileged: false
+    allowPrivilegeEscalation: false
+
+cycle:
+  replicas: 1
+  dataDiskSize: 256Gi
+  backupsDiskSize: 256Gi
+  
+  uid: 1169
+  gid: 1169
+  username: cc_admin
+  password: 
+  webServerJvmOptions:
+  webServerMaxHeapSize: 8192M
+  webServerHostname: 
+  webServerPort: 8080
+  webServerSslPort: 8443
+  webServerClusterPort: 9443
+  configureDefaultAccount: true
+  storage: 123
+  userPubKey: 123
+  resourceGroup: 123
+  containerImage: 123
+  forceDeleteVMsEnabled : false
+  forceDeleteVMSSsEnabled : false
+  useWorkloadIdentity: false
+  storage_managed_identity: "<resource-id>"
+  generate_cs_config: "true"
+  entraEnabled: false
+  entraUID: 19000
+  entraTenantId: "<EntraTenantId>"
+  entraClientId: "<EntraClientId>"
+  entraObjectId: "<SP-or-MIObjectId>"
+  entraAuthEndpoint: "<EntraAuthEndpoint>"
+  entraUsername: "<EntraUsername>"
+
+
+
+#tolerations: []
+tolerations:
+  - key: "kubernetes.azure.com/scalesetpriority"
+    operator: "Equal"
+    value: "spot"
+    effect: "NoSchedule"
+
+
+service:
+  type: LoadBalancer
+  port: 443
+
+resources:
+  requests:
+    memory: "32Gi"
+    cpu: "8"
+  limits:
+    memory: "32Gi"
+    cpu: "8"
+
+volume:
+  storageClassName: premium-disk
+  volumeMode: Filesystem
+  volumeName: ""
+

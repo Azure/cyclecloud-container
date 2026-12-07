@@ -1,0 +1,173 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  creationTimestamp: null
+  labels:
+    {{- include "cyclecloud.labels" . | nindent 4 }}
+    azure.workload.identity/use: "true"  # Required. Only pods with this label can use workload identity.
+  name: {{ include "cyclecloud.fullname" . }}
+spec:
+  replicas: {{ .Values.cycle.replicas }}
+  updateStrategy: 
+    type: "RollingUpdate"
+  selector:
+    matchLabels:
+      {{- include "cyclecloud.selectorLabels" . | nindent 6 }}
+  serviceName: {{ include "cyclecloud.fullname" . }}
+  template:
+    metadata:
+      annotations:
+        seccomp.security.alpha.kubernetes.io/pod: runtime/default
+        container.seccomp.security.alpha.kubernetes.io/nginx: runtime/default
+      labels:
+        {{- include "cyclecloud.selectorLabels" . | nindent 8 }}
+        azure.workload.identity/use: "true"  # Required. Only pods with this label can use workload identity.
+    spec:
+      serviceAccountName: "cyclecloud-sa"
+      tolerations:
+      - key: "kubernetes.azure.com/scalesetpriority"
+        operator: "Equal"
+        value: "spot"
+        effect: "NoSchedule"
+      # Set non-root user id (cycle_server) for volume ownership
+      securityContext: 
+          {{- toYaml .Values.securityContext.podSecurityContext | nindent 10 }}
+      containers:
+      - env:
+        - name: CYCLECLOUD_USERNAME
+          value: "{{ .Values.cycle.username }}"
+        - name: CYCLECLOUD_PASSWORD
+          value: "{{ .Values.cycle.password }}"
+        - name: CYCLECLOUD_STORAGE
+          value: "{{ .Values.cycle.storage }}"
+        - name: CYCLECLOUD_USER_PUBKEY
+          value: "{{ .Values.cycle.userPubKey }}"
+        - name: CYCLECLOUD_RESOURCE_GROUP
+          value: "{{ .Values.cycle.resourceGroup }}"
+        - name: CYCLECLOUD_WEBSERVER_JVM_OPTIONS
+          value: "{{ .Values.cycle.webServerJvmOptions }}"
+        - name: CYCLECLOUD_WEBSERVER_MAX_HEAP_SIZE
+          value: "{{ .Values.cycle.webServerMaxHeapSize }}"
+        - name: CYCLECLOUD_WEBSERVER_PORT
+          value: "{{ .Values.cycle.webServerPort }}"
+        - name: CYCLECLOUD_WEBSERVER_SSL_PORT
+          value: "{{ .Values.cycle.webServerSslPort }}"
+        - name: CYCLECLOUD_WEBSERVER_CLUSTER_PORT
+          value: "{{ .Values.cycle.webServerClusterPort }}"
+        - name: CYCLECLOUD_HOSTNAME
+          value: "{{ .Values.cycle.webServerHostname }}"
+        - name: CYCLECLOUD_FORCE_DELETE_VMS
+          value: "{{ .Values.cycle.forceDeleteVMsEnabled }}"
+        - name: CYCLECLOUD_FORCE_DELETE_VMSS
+          value: "{{ .Values.cycle.forceDeleteVMSSsEnabled }}"
+        - name: USE_WORKLOAD_IDENTITY
+          value: "{{ .Values.cycle.useWorkloadIdentity}}"
+        - name: STORAGE_MANAGED_IDENTITY
+          value: "{{ .Values.cycle.storage_managed_identity}}"
+        {{- if eq .Values.cycle.configureDefaultAccount false }}
+        - name: NO_DEFAULT_ACCOUNT
+          value: "--noDefaultAccount"
+        {{- else }}
+        - name: WILL_CONFIGURE_DEFAULT_ACCOUNT
+          value: "Will configure default CycleCloud account {{.Values.cycle.configureDefaultAccount}} : {{(eq .Values.cycle.configureDefaultAccount false)}}."
+        {{- end }}
+        - name: GENERATE_CS_CONFIG
+          value: "{{ .Values.cycle.generate_cs_config}}"
+        - name: ENTRA_ENABLED
+          value: "{{ .Values.cycle.entraEnabled}}"
+        - name: ENTRA_TENANT_ID
+          value: "{{ .Values.cycle.entraTenantId}}"
+        - name: ENTRA_CLIENT_ID
+          value: "{{ .Values.cycle.entraClientId}}"
+        - name: ENTRA_OBJECT_ID
+          value: "{{ .Values.cycle.entraObjectId}}"
+        - name: ENTRA_AUTH_ENDPOINT
+          value: "{{ .Values.cycle.entraAuthEndpoint}}"
+        - name: ENTRA_USERNAME
+          value: "{{ .Values.cycle.entraUsername}}"
+        - name: ENTRA_UID
+          value: "{{ .Values.cycle.entraUID}}"
+        image: "{{ .Values.cycle.containerImage }}"
+        resources:
+          requests:
+            memory: "{{ .Values.resources.requests.memory }}"
+            cpu: "{{ .Values.resources.requests.cpu }}"
+          limits:
+            memory: "{{ .Values.resources.limits.memory }}"
+            cpu: "{{ .Values.resources.limits.cpu }}"
+        command: ["/bin/bash"]
+        securityContext:
+          {{- toYaml .Values.securityContext.containerSecurityContext | nindent 10 }}
+        args: ["/cs-install/scripts/run_cyclecloud.sh"]
+        name: cycle
+        ports:
+        - containerPort: 8443
+
+        livenessProbe:
+          # Temporary commenting until bug in CC is fixed for negative serial number in self-signed cert. 
+          # httpGet:
+          #   path: /health_monitor
+          #   port: 8443
+          #   scheme: HTTPS
+          exec:
+            command:
+            - curl
+            - -k
+            - -f
+            - -s
+            - https://localhost:8443/health_monitor
+          failureThreshold: 15
+          timeoutSeconds: 60
+          periodSeconds: 60
+          initialDelaySeconds: 400
+
+        readinessProbe:
+          # Temporary commenting until bug in CC is fixed for negative serial number in self-signed cert. 
+          # httpGet:
+          #   path: /health_monitor
+          #   port: 8443
+          #   scheme: HTTPS
+          exec:
+            command:
+            - curl
+            - -k
+            - -f
+            - -s
+            - https://localhost:8443/health_monitor
+          failureThreshold: 30
+          initialDelaySeconds: 60
+          periodSeconds: 10
+
+        volumeMounts:
+        - mountPath: "/opt/cycle_server/data"
+          name: cyclecloud-data-volume
+          subPath: data
+        - mountPath: "/opt/cycle_server/.ssh"
+          name: cyclecloud-data-volume
+          subPath: ssh_keys
+        - mountPath: "/opt/cycle_server/logs"
+          name: cyclecloud-data-volume
+          subPath: logs
+        - mountPath: "/opt/cycle_server/work"
+          name: cyclecloud-data-volume
+          subPath: work
+        - mountPath: "/opt/cycle_server/config"
+          name: cyclecloud-data-volume
+          subPath: config
+        - mountPath: "/opt/cycle_server/system"
+          name: system-volume
+        - mountPath: /cs-install/prometheus_exporter_config.yaml
+          name: prometheus-config-volume
+        - mountPath: /tmp
+          name: tmp-volume
+      volumes:
+      - name: cyclecloud-data-volume
+        persistentVolumeClaim:
+          claimName: {{ include "cyclecloud.fullname" . }}
+      - name: prometheus-config-volume
+        configMap:
+          name: prometheus-exporter-config
+      - name: tmp-volume
+        emptyDir: {}
+      - name: system-volume
+        emptyDir: {}
